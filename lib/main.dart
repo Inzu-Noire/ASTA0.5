@@ -55,7 +55,7 @@ class _HomeState extends State<Home> {
  Future<void> savePrefs()async{final p=await SharedPreferences.getInstance();await p.setString('bot',bot);await p.setString('title',title);await p.setString('custom',custom);await p.setBool('speak',speak);await p.setString('voice',voiceKey);await p.setDouble('rate',rate);await p.setDouble('pitch',pitch);}
  Future<void> initNotifications()async{
   tzdata.initializeTimeZones();
-  try{final z=await FlutterTimezone.getLocalTimezone();tz.setLocalLocation(tz.getLocation(z.identifier));}catch(_){}
+  try{final z=await FlutterTimezone.getLocalTimezone();tz.setLocalLocation(tz.getLocation(z));}catch(_){}
   await notices.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher')));
   final a=notices.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   final ok=await a?.requestNotificationsPermission();if(mounted)setState(()=>noticeOk=ok??true);
@@ -65,7 +65,7 @@ class _HomeState extends State<Home> {
   try{final raw=await tts.getVoices;final found=<Map<String,String>>[];
    if(raw is List)for(final x in raw){if(x is Map){final n=''+(x['name']??''),l=''+(x['locale']??'');if(n.isNotEmpty&&l.toLowerCase().startsWith('en'))found.add({'name':n,'locale':l});}}
    found.sort((a,b)=>a['name']!.compareTo(b['name']!));if(mounted)setState(()=>voices=found);
-   for(final v in voices){if(v['name']+'|'+v['locale']==voiceKey){await tts.setVoice(v);break;}}
+   for(final v in voices){if((v['name']??'')+'|'+(v['locale']??'')==voiceKey){await tts.setVoice(v);break;}}
   }catch(_){}
  }
  Future<void> say(String s)async{if(speak){try{await tts.setSpeechRate(rate);await tts.setPitch(pitch);await tts.speak(s);}catch(_){}}}
@@ -172,7 +172,7 @@ class _HomeState extends State<Home> {
   if(title=='Custom')TextFormField(initialValue:custom,decoration:const InputDecoration(labelText:'Custom title'),onChanged:(v){custom=v;savePrefs();}),
   const SizedBox(height:18),Text('Voice',style:Theme.of(context).textTheme.headlineSmall),
   SwitchListTile(value:speak,onChanged:(v)async{setState(()=>speak=v);await savePrefs();},title:const Text('Speak replies')),
-  DropdownButtonFormField<String>(value:voices.any((v)=>v['name']+'|'+v['locale']==voiceKey)?voiceKey:'',decoration:const InputDecoration(labelText:'Installed English voice'),items:[const DropdownMenuItem(value:'',child:Text('System default')),...voices.map((v)=>DropdownMenuItem(value:v['name']+'|'+v['locale'],child:Text(v['name']+' ('+v['locale']+')')))],onChanged:(v)async{voiceKey=v??'';for(final x in voices){if(x['name']+'|'+x['locale']==voiceKey){await tts.setVoice(x);break;}}await savePrefs();}),
+  DropdownButtonFormField<String>(value:voices.any((v)=>(v['name']??'')+'|'+(v['locale']??'')==voiceKey)?voiceKey:'',decoration:const InputDecoration(labelText:'Installed English voice'),items:[const DropdownMenuItem(value:'',child:Text('System default')),...voices.map((v)=>DropdownMenuItem(value:(v['name']??'')+'|'+(v['locale']??''),child:Text((v['name']??'')+' ('+(v['locale']??'')+')')))],onChanged:(v)async{voiceKey=v??'';for(final x in voices){if((x['name']??'')+'|'+(x['locale']??'')==voiceKey){await tts.setVoice(x);break;}}await savePrefs();}),
   Text('Speech rate '+rate.toStringAsFixed(2)),Slider(value:rate,min:.3,max:.6,onChanged:(v)=>setState(()=>rate=v),onChangeEnd:(_)async{await savePrefs();await tts.setSpeechRate(rate);}),
   Text('Pitch '+pitch.toStringAsFixed(2)),Slider(value:pitch,min:.65,max:1.15,onChanged:(v)=>setState(()=>pitch=v),onChangeEnd:(_)async{await savePrefs();await tts.setPitch(pitch);}),
   OutlinedButton(onPressed:()=>say('Good day, '+who+'. I am '+bot+', at your service.'),child:const Text('Test voice')),
