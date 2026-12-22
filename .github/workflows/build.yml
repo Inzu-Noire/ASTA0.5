@@ -21,10 +21,20 @@ jobs:
           cp pubspec.yaml build_app/pubspec.yaml
           cp -R lib/. build_app/lib/
           cp android/AndroidManifest.xml build_app/android/app/src/main/AndroidManifest.xml
-      - name: Enable core library desugaring
+      - name: Configure Android desugaring
         run: |
-          sed -i '/compileOptions {/a\\        isCoreLibraryDesugaringEnabled = true' build_app/android/app/build.gradle.kts
-          sed -i '/dependencies {/a\\    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' build_app/android/app/build.gradle.kts
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("build_app/android/app/build.gradle.kts")
+          s = p.read_text()
+          s = s.replace(
+              "compileOptions {",
+              "compileOptions {\n        isCoreLibraryDesugaringEnabled = true",
+              1
+          )
+          s += '\n\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+          p.write_text(s)
+          PY
       - name: Get dependencies
         working-directory: build_app
         run: flutter pub get
