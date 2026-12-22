@@ -1,52 +1,38 @@
-
 name: ASTA Android Build
-
 on:
   push:
-    branches: [main]
+    branches: [main, v0.6-development]
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Install Flutter
-        uses: subosito/flutter-action@v2
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-
       - name: Generate Android project
-        run: |
-          flutter create \
-            --platforms android \
-            --org com.inzu \
-            --project-name asta \
-            build_app
-
-      - name: Copy ASTA source files
+        run: flutter create --platforms android --org com.inzu --project-name asta build_app
+      - name: Copy ASTA source
         run: |
           cp pubspec.yaml build_app/pubspec.yaml
           cp -R lib/. build_app/lib/
-
+          cp android/AndroidManifest.xml build_app/android/app/src/main/AndroidManifest.xml
+      - name: Enable core library desugaring
+        run: |
+          sed -i '/compileOptions {/a\        coreLibraryDesugaringEnabled true' build_app/android/app/build.gradle.kts
+          sed -i '/dependencies {/a\    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' build_app/android/app/build.gradle.kts
       - name: Get dependencies
         working-directory: build_app
         run: flutter pub get
-
       - name: Build APK
         working-directory: build_app
         run: flutter build apk --release
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: ASTA-Android-APK
+          name: ASTA-V0.6-APK
           path: build_app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
