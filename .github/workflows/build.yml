@@ -23,8 +23,8 @@ jobs:
           cp android/AndroidManifest.xml build_app/android/app/src/main/AndroidManifest.xml
       - name: Enable core library desugaring
         run: |
-          sed -i '/compileOptions {/a\        coreLibraryDesugaringEnabled true' build_app/android/app/build.gradle.kts
-          sed -i '/dependencies {/a\    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' build_app/android/app/build.gradle.kts
+          sed -i '/compileOptions {/a\\        isCoreLibraryDesugaringEnabled = true' build_app/android/app/build.gradle.kts
+          sed -i '/dependencies {/a\\    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' build_app/android/app/build.gradle.kts
       - name: Get dependencies
         working-directory: build_app
         run: flutter pub get
