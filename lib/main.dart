@@ -1,494 +1,186 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:android_intent_plus/android_intent.dart';
 import 'package:intl/intl.dart';
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  runApp(const AstaApp());
-}
-
-const Color bg = Color(0xFF0B1020);
-const Color panel = Color(0xFF151D32);
-const Color accent = Color(0xFF8292FF);
-
+void main() async { WidgetsFlutterBinding.ensureInitialized(); runApp(const AstaApp()); }
+const bg=Color(0xFF0B1020), panel=Color(0xFF151D32), accent=Color(0xFF8292FF);
 class AstaApp extends StatelessWidget {
-  const AstaApp({super.key});
-  @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'ASTA',
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      scaffoldBackgroundColor: bg,
-      colorScheme: ColorScheme.fromSeed(seedColor: accent, brightness: Brightness.dark),
-      useMaterial3: true,
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: panel,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
-      ),
-    ),
-    home: const AstaHome(),
-  );
+ const AstaApp({super.key});
+ @override Widget build(BuildContext c)=>MaterialApp(title:'ASTA',debugShowCheckedModeBanner:false,
+ theme:ThemeData(brightness:Brightness.dark,scaffoldBackgroundColor:bg,colorScheme:ColorScheme.fromSeed(seedColor:accent,brightness:Brightness.dark),useMaterial3:true),home:const Home());
 }
-
-class ChatLine {
-  final String text;
-  final bool mine;
-  final DateTime time;
-  ChatLine(this.text, this.mine, this.time);
-  Map<String, dynamic> toJson() => {'text': text, 'mine': mine, 'time': time.toIso8601String()};
-  factory ChatLine.fromJson(Map<String, dynamic> j) => ChatLine(
-    j['text'] ?? '',
-    j['mine'] ?? false,
-    DateTime.tryParse(j['time'] ?? '') ?? DateTime.now(),
-  );
+class Line {
+ String text; bool mine; DateTime time;
+ Line(this.text,this.mine,this.time);
+ Map<String,dynamic> json()=>{'text':text,'mine':mine,'time':time.toIso8601String()};
+ factory Line.from(Map<String,dynamic> j)=>Line(j['text']??'',j['mine']??false,DateTime.tryParse(j['time']??'')??DateTime.now());
 }
-
-class TaskItem {
-  String title;
-  String priority;
-  bool done;
-  TaskItem(this.title, this.priority, this.done);
-  Map<String, dynamic> toJson() => {'title': title, 'priority': priority, 'done': done};
-  factory TaskItem.fromJson(Map<String, dynamic> j) =>
-      TaskItem(j['title'] ?? '', j['priority'] ?? 'Normal', j['done'] ?? false);
+class Task {
+ String title,priority; bool done; DateTime? due; int id;
+ Task(this.title,this.priority,this.done,{this.due,this.id=0});
+ Map<String,dynamic> json()=>{'title':title,'priority':priority,'done':done,'due':due?.toIso8601String(),'id':id};
+ factory Task.from(Map<String,dynamic> j)=>Task(j['title']??'',j['priority']??'Normal',j['done']??false,due:DateTime.tryParse(j['due']??''),id:j['id']??0);
 }
-
-class AstaHome extends StatefulWidget {
-  const AstaHome({super.key});
-  @override
-  State<AstaHome> createState() => _AstaHomeState();
-}
-
-class _AstaHomeState extends State<AstaHome> {
-  int page = 0;
-  bool loading = true;
-  bool listening = false;
-  bool speechReady = false;
-  bool speakReplies = false;
-  final message = TextEditingController();
-  final taskText = TextEditingController();
-  final noteText = TextEditingController();
-  final listScroll = ScrollController();
-  final recognizer = stt.SpeechToText();
-  final speaker = FlutterTts();
-  List<ChatLine> chat = [];
-  List<TaskItem> tasks = [];
-  List<String> notes = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-    _setupVoice();
+class Home extends StatefulWidget {const Home({super.key});@override State<Home> createState()=>_HomeState();}
+class _HomeState extends State<Home> {
+ int tab=0,nextId=100; bool loading=true,speak=true,noticeOk=false;
+ String bot='ASTA',title='Master',custom='',voiceKey='';
+ double rate=.43,pitch=.82;
+ List<Line> chat=[];List<Task> tasks=[];List<String> notes=[];List<Map<String,String>> voices=[];
+ final msg=TextEditingController(),taskBox=TextEditingController(),noteBox=TextEditingController(),scroll=ScrollController();
+ final tts=FlutterTts(),notices=FlutterLocalNotificationsPlugin();
+ String get who=>title=='Custom'?(custom.isEmpty?'there':custom):title;
+ @override void initState(){super.initState();start();}
+ Future<void> start() async {await load();await initNotifications();await initVoice();}
+ Future<void> load() async {
+  final p=await SharedPreferences.getInstance();
+  List<dynamic> read(String k){try{return jsonDecode(p.getString(k)??'[]') as List;}catch(_){return [];}}
+  bot=p.getString('bot')??'ASTA';title=p.getString('title')??'Master';custom=p.getString('custom')??'';
+  speak=p.getBool('speak')??true;voiceKey=p.getString('voice')??'';rate=p.getDouble('rate')??.43;pitch=p.getDouble('pitch')??.82;nextId=p.getInt('nextId')??100;
+  chat=read('chat').map((e)=>Line.from(Map<String,dynamic>.from(e))).toList();
+  tasks=read('tasks').map((e)=>Task.from(Map<String,dynamic>.from(e))).toList();notes=p.getStringList('notes')??[];
+  if(chat.isEmpty)chat.add(Line('Good day, '+who+'. I am '+bot+'. How may I assist?',false,DateTime.now()));
+  if(mounted)setState(()=>loading=false);await saveChat();
+ }
+ Future<void> saveChat()async{final p=await SharedPreferences.getInstance();await p.setString('chat',jsonEncode(chat.map((e)=>e.json()).toList()));}
+ Future<void> saveTasks()async{final p=await SharedPreferences.getInstance();await p.setString('tasks',jsonEncode(tasks.map((e)=>e.json()).toList()));await p.setInt('nextId',nextId);}
+ Future<void> saveNotes()async{final p=await SharedPreferences.getInstance();await p.setStringList('notes',notes);}
+ Future<void> savePrefs()async{final p=await SharedPreferences.getInstance();await p.setString('bot',bot);await p.setString('title',title);await p.setString('custom',custom);await p.setBool('speak',speak);await p.setString('voice',voiceKey);await p.setDouble('rate',rate);await p.setDouble('pitch',pitch);}
+ Future<void> initNotifications()async{
+  tzdata.initializeTimeZones();
+  try{final z=await FlutterTimezone.getLocalTimezone();tz.setLocalLocation(tz.getLocation(z.identifier));}catch(_){}
+  await notices.initialize(const InitializationSettings(android:AndroidInitializationSettings('@mipmap/ic_launcher')));
+  final a=notices.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  final ok=await a?.requestNotificationsPermission();if(mounted)setState(()=>noticeOk=ok??true);
+ }
+ Future<void> initVoice()async{
+  await tts.setLanguage('en-GB');await tts.setSpeechRate(rate);await tts.setPitch(pitch);
+  try{final raw=await tts.getVoices;final found=<Map<String,String>>[];
+   if(raw is List)for(final x in raw){if(x is Map){final n=''+(x['name']??''),l=''+(x['locale']??'');if(n.isNotEmpty&&l.toLowerCase().startsWith('en'))found.add({'name':n,'locale':l});}}
+   found.sort((a,b)=>a['name']!.compareTo(b['name']!));if(mounted)setState(()=>voices=found);
+   for(final v in voices){if(v['name']+'|'+v['locale']==voiceKey){await tts.setVoice(v);break;}}
+  }catch(_){}
+ }
+ Future<void> say(String s)async{if(speak){try{await tts.setSpeechRate(rate);await tts.setPitch(pitch);await tts.speak(s);}catch(_){}}}
+ DateTime? dueFrom(String s){
+  final q=s.toLowerCase(),n=DateTime.now();DateTime? d;
+  if(q.contains('tomorrow'))d=DateTime(n.year,n.month,n.day+1);else if(q.contains('today'))d=DateTime(n.year,n.month,n.day);
+  else{final m=RegExp(r'\b(\d{1,2})/(\d{1,2})\b').firstMatch(q);if(m!=null)d=DateTime(n.year,int.parse(m.group(2)!),int.parse(m.group(1)!));}
+  if(d==null)return null;var h=9,mi=0;
+  final t=RegExp(r'\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b').firstMatch(q),m=RegExp(r'\b([01]?\d|2[0-3]):([0-5]\d)\b').firstMatch(q);
+  if(t!=null){h=int.parse(t.group(1)!);mi=int.tryParse(t.group(2)??'0')??0;if(t.group(3)=='pm'&&h<12)h+=12;if(t.group(3)=='am'&&h==12)h=0;}else if(m!=null){h=int.parse(m.group(1)!);mi=int.parse(m.group(2)!);}else return null;
+  final result=DateTime(d.year,d.month,d.day,h,mi);return result.isAfter(n)?result:null;
+ }
+ String clean(String s)=>s.replaceFirst(RegExp(r'^(asta[, ]*)?',caseSensitive:false),'').replaceFirst(RegExp(r'^(please\s+)?(remind me to|add task|add a task|create task|create a task|task:)\s*',caseSensitive:false),'').replaceAll(RegExp(r'\b(today|tomorrow|at\s+\d{1,2}(:\d{2})?\s*(am|pm)?)\b',caseSensitive:false),'').trim().replaceAll(RegExp(r'[,.!?]+$'),'');
+ Future<void> schedule(Task t)async{
+  if(t.due==null||t.done)return;final a=notices.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  final granted=await a?.requestNotificationsPermission();if(granted==false)throw Exception('notification permission is disabled');
+  final when=tz.TZDateTime.from(t.due!,tz.local);if(!when.isAfter(tz.TZDateTime.now(tz.local)))throw Exception('time must be in the future');
+  const details=NotificationDetails(android:AndroidNotificationDetails('asta_tasks','ASTA task reminders',channelDescription:'Task reminders',importance:Importance.max,priority:Priority.high));
+  if(t.id==0)t.id=nextId++;await notices.zonedSchedule(t.id,'ASTA reminder',t.title,when,details,androidScheduleMode:AndroidScheduleMode.inexactAllowWhileIdle);await saveTasks();
+ }
+ Future<void> cancel(Task t)async{if(t.id!=0){await notices.cancel(t.id);t.id=0;}}
+ Future<String> addTask(String s)async{
+  final name=clean(s);if(name.isEmpty)return 'What task shall I add?';final d=dueFrom(s);
+  final t=Task(name,s.toLowerCase().contains('high priority')?'High':'Normal',false,due:d);tasks.insert(0,t);await saveTasks();
+  if(d!=null){try{await schedule(t);return 'Certainly, '+who+'. I added '+name+' and scheduled a reminder for '+DateFormat('EEE d MMM, h:mm a').format(d)+'.';}catch(e){return 'Task saved, but reminder could not be scheduled: '+e.toString();}}
+  return 'Added '+name+' to your tasks. Tell me a date and time if you need a reminder.';
+ }
+ String target(String s,List<String> words){var v=s.toLowerCase();for(final w in words){v=v.replaceAll(RegExp('\\b'+RegExp.escape(w)+'\\b'),' ');}return v.replaceAll(RegExp(r'\b(today|tomorrow|at\s+\d{1,2}(:\d{2})?\s*(am|pm)?)\b'),' ').replaceAll(RegExp(r'[^a-z0-9 ]'),' ').replaceAll(RegExp(r'\s+'),' ').trim();}
+ Future<String> taskCommand(String s)async{
+  final q=s.toLowerCase();
+  if(q.contains('pending')||q.contains('upcoming')||q.contains('next task')||q.contains('task list')||q.contains('my tasks')||q.contains('today')){
+   final p=tasks.where((x)=>!x.done).toList();if(p.isEmpty)return 'You have no pending tasks, '+who+'.';
+   final show=q.contains('next task')?p.take(1).toList():q.contains('today')?p.where((x)=>x.due!=null&&DateUtils.isSameDay(x.due,DateTime.now())).toList():p.take(8).toList();
+   if(show.isEmpty)return 'No tasks are scheduled for today.';
+   return show.asMap().entries.map((e)=> (e.key+1).toString()+'. '+e.value.title+(e.value.due==null?'':' — '+DateFormat('EEE h:mm a').format(e.value.due!))).join('\n');
   }
-
-  Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final rawChat = jsonDecode(prefs.getString('chat') ?? '[]') as List;
-    final rawTasks = jsonDecode(prefs.getString('tasks') ?? '[]') as List;
-    if (!mounted) return;
-    setState(() {
-      chat = rawChat.map((e) => ChatLine.fromJson(Map<String, dynamic>.from(e))).toList();
-      tasks = rawTasks.map((e) => TaskItem.fromJson(Map<String, dynamic>.from(e))).toList();
-      notes = prefs.getStringList('notes') ?? [];
-      if (chat.isEmpty) {
-        chat.add(ChatLine('Good day. I am ASTA. How may I assist you?', false, DateTime.now()));
-      }
-      loading = false;
-    });
-    await _saveChat();
+  final done=RegExp(r'\b(complete|finish|done)\b').hasMatch(q),del=RegExp(r'\b(delete|remove|cancel)\b').hasMatch(q),edit=RegExp(r'\b(reschedule|move|rename|edit)\b').hasMatch(q);
+  if(done||del||edit){
+   final key=target(s,['complete','finish','done','delete','remove','cancel','reschedule','move','rename','edit','task','the']);final i=tasks.indexWhere((x)=>!x.done&&(key.isEmpty||x.title.toLowerCase().contains(key)));
+   if(i<0)return 'I could not identify that task. Include words from its title.';
+   final t=tasks[i];if(done){t.done=true;await cancel(t);await saveTasks();return 'Completed '+t.title+'.';}
+   if(del){await cancel(t);tasks.removeAt(i);await saveTasks();return 'Deleted '+t.title+'.';}
+   final d=dueFrom(s);if(d!=null){await cancel(t);t.due=d;await saveTasks();try{await schedule(t);return 'Rescheduled '+t.title+' for '+DateFormat('EEE d MMM, h:mm a').format(d)+'.';}catch(e){return 'Updated task, but reminder failed: '+e.toString();}}
+   final p=s.split(RegExp(r'\bto\b',caseSensitive:false));if(p.length>1){t.title=p.last.trim();await saveTasks();return 'Renamed task to '+t.title+'.';}
+   return 'Please provide the new task title or reminder time.';
   }
-
-  Future<void> _saveChat() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('chat', jsonEncode(chat.map((e) => e.toJson()).toList()));
+  return addTask(s);
+ }
+ Future<String> noteCommand(String s)async{
+  final q=s.toLowerCase();
+  if(q.contains('find note')||q.contains('search note')||q.contains('show note')||q=='my notes'){
+   if(notes.isEmpty)return 'No saved notes yet.';final k=target(s,['asta','find','search','show','note','notes','my','about','for']);
+   final found=k.isEmpty?notes:notes.where((x)=>x.toLowerCase().contains(k)).toList();return found.isEmpty?'No matching note found.':found.take(6).map((x)=>'• '+x).join('\n');
   }
-
-  Future<void> _saveTasks() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('tasks', jsonEncode(tasks.map((e) => e.toJson()).toList()));
-  }
-
-  Future<void> _saveNotes() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList('notes', notes);
-  }
-
-  Future<void> _setupVoice() async {
-    speechReady = await recognizer.initialize(
-      onStatus: (status) {
-        if (mounted) setState(() => listening = status == 'listening');
-      },
-      onError: (_) {
-        if (mounted) setState(() => listening = false);
-      },
-    );
-    await speaker.setLanguage('en-US');
-    await speaker.setSpeechRate(0.46);
-    await speaker.setPitch(0.85);
-    if (mounted) setState(() {});
-  }
-
-  String _reply(String text) {
-    final q = text.toLowerCase().trim();
-    if (q == 'hi' || q == 'hey' || q.contains('hello')) {
-      return 'Greetings. ASTA is at your service.';
-    }
-    if (q.contains('who are you') || q.contains('your name')) {
-      return 'I am ASTA — Advanced Smart Technology Assistant.';
-    }
-    if (q.contains('time')) {
-      return 'The time is ${DateFormat('h:mm a').format(DateTime.now())}.';
-    }
-    if (q.contains('date') || q.contains('today')) {
-      return 'Today is ${DateFormat('EEEE, d MMMM y').format(DateTime.now())}.';
-    }
-    if (q.contains('task')) {
-      return 'You have ${tasks.where((task) => !task.done).length} pending task(s). Open Tasks to manage them.';
-    }
-    if (q.contains('thank')) {
-      return 'You are most welcome. It is my pleasure to assist.';
-    }
-    if (q.contains('help')) {
-      return 'I can answer a few basic questions offline, keep notes, manage tasks, and speak replies. My current brain is rule-based, not a full AI model yet.';
-    }
-    if (q.contains('good night')) {
-      return 'Good night. Rest well. I will be here when you return.';
-    }
-    return 'I understand. My offline knowledge is limited for now. A connected AI brain can be added in a later upgrade.';
-  }
-
-  Future<void> _send() async {
-    final text = message.text.trim();
-    if (text.isEmpty) return;
-    message.clear();
-    setState(() => chat.add(ChatLine(text, true, DateTime.now())));
-    await _saveChat();
-    final answer = _reply(text);
-    if (!mounted) return;
-    setState(() => chat.add(ChatLine(answer, false, DateTime.now())));
-    await _saveChat();
-    if (speakReplies) await speaker.speak(answer);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (listScroll.hasClients) {
-        listScroll.animateTo(
-          listScroll.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
-      }
-    });
-  }
-
-  Future<void> _listen() async {
-    if (listening) {
-      await recognizer.stop();
-      return;
-    }
-    if (!speechReady) await _setupVoice();
-    if (!speechReady) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Speech recognition is unavailable on this phone.')),
-        );
-      }
-      return;
-    }
-    await recognizer.listen(onResult: (result) {
-      if (mounted) setState(() => message.text = result.recognizedWords);
-    });
-  }
-
-  Future<void> _addTask() async {
-    final value = taskText.text.trim();
-    if (value.isEmpty) return;
-    setState(() {
-      tasks.insert(0, TaskItem(value, 'Normal', false));
-      taskText.clear();
-    });
-    await _saveTasks();
-  }
-
-  Future<void> _addNote() async {
-    final value = noteText.text.trim();
-    if (value.isEmpty) return;
-    setState(() {
-      notes.insert(0, value);
-      noteText.clear();
-    });
-    await _saveNotes();
-  }
-
-  @override
-  void dispose() {
-    message.dispose();
-    taskText.dispose();
-    noteText.dispose();
-    listScroll.dispose();
-    recognizer.stop();
-    speaker.stop();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final views = [_chatPage(), _tasksPage(), _notesPage(), _settingsPage()];
-    return Scaffold(
-      appBar: AppBar(
-        title: const Row(children: [
-          CircleAvatar(backgroundColor: accent, child: Icon(Icons.bolt, color: Colors.white)),
-          SizedBox(width: 10),
-          Text('ASTA', style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 2)),
-        ]),
-        actions: const [
-          Padding(
-            padding: EdgeInsets.only(right: 16),
-            child: Center(child: Text('V0.5', style: TextStyle(color: Colors.white54))),
-          ),
-        ],
-      ),
-      body: loading ? const Center(child: CircularProgressIndicator()) : views[page],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: page,
-        onDestinationSelected: (value) => setState(() => page = value),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Chat'),
-          NavigationDestination(icon: Icon(Icons.checklist), label: 'Tasks'),
-          NavigationDestination(icon: Icon(Icons.bookmark_outline), label: 'Notes'),
-          NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Settings'),
-        ],
-      ),
-    );
-  }
-
-  Widget _chatPage() => Column(children: [
-    Container(
-      margin: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(16)),
-      child: const Row(children: [
-        Icon(Icons.circle, color: Colors.greenAccent, size: 10),
-        SizedBox(width: 8),
-        Expanded(child: Text('Ready to assist · Offline mode', style: TextStyle(color: Colors.white70))),
-      ]),
-    ),
-    Expanded(
-      child: ListView.builder(
-        controller: listScroll,
-        padding: const EdgeInsets.all(14),
-        itemCount: chat.length,
-        itemBuilder: (context, index) {
-          final item = chat[index];
-          return Align(
-            alignment: item.mine ? Alignment.centerRight : Alignment.centerLeft,
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 310),
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(13),
-              decoration: BoxDecoration(
-                color: item.mine ? const Color(0xFF303D70) : panel,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(item.text),
-                const SizedBox(height: 5),
-                Text(DateFormat('h:mm a').format(item.time),
-                  style: const TextStyle(fontSize: 10, color: Colors.white38)),
-              ]),
-            ),
-          );
-        },
-      ),
-    ),
-    Padding(
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 10),
-      child: Row(children: [
-        IconButton(
-          onPressed: _listen,
-          icon: Icon(listening ? Icons.mic : Icons.mic_none,
-            color: listening ? Colors.redAccent : accent),
-        ),
-        Expanded(
-          child: TextField(
-            controller: message,
-            textInputAction: TextInputAction.send,
-            onSubmitted: (_) => _send(),
-            decoration: const InputDecoration(
-              hintText: 'Message ASTA...',
-              contentPadding: EdgeInsets.symmetric(horizontal: 15, vertical: 12),
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        IconButton.filled(onPressed: _send, icon: const Icon(Icons.send)),
-      ]),
-    ),
-  ]);
-
-  Widget _tasksPage() {
-    final pending = tasks.where((task) => !task.done).length;
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Your tasks', style: Theme.of(context).textTheme.headlineMedium),
-        Text('$pending pending · ${tasks.length - pending} completed',
-          style: const TextStyle(color: Colors.white60)),
-        const SizedBox(height: 14),
-        Row(children: [
-          Expanded(
-            child: TextField(
-              controller: taskText,
-              onSubmitted: (_) => _addTask(),
-              decoration: const InputDecoration(hintText: 'Add a task...'),
-            ),
-          ),
-          const SizedBox(width: 8),
-          IconButton.filled(onPressed: _addTask, icon: const Icon(Icons.add)),
-        ]),
-        const SizedBox(height: 10),
-        Expanded(
-          child: tasks.isEmpty
-            ? const Center(child: Text('No tasks yet. Add one above.'))
-            : ListView.builder(
-                itemCount: tasks.length,
-                itemBuilder: (context, index) {
-                  final task = tasks[index];
-                  return Card(
-                    color: panel,
-                    child: ListTile(
-                      leading: Checkbox(
-                        value: task.done,
-                        onChanged: (value) async {
-                          setState(() => task.done = value ?? false);
-                          await _saveTasks();
-                        },
-                      ),
-                      title: Text(task.title,
-                        style: TextStyle(decoration: task.done ? TextDecoration.lineThrough : null)),
-                      subtitle: Text('${task.priority} priority'),
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (value) async {
-                          setState(() => task.priority = value);
-                          await _saveTasks();
-                        },
-                        itemBuilder: (_) => ['Low', 'Normal', 'High']
-                          .map((value) => PopupMenuItem(value: value, child: Text('$value priority')))
-                          .toList(),
-                        icon: const Icon(Icons.more_vert),
-                      ),
-                      onLongPress: () async {
-                        setState(() => tasks.removeAt(index));
-                        await _saveTasks();
-                      },
-                    ),
-                  );
-                },
-              ),
-        ),
-        const Text('Long-press a task to delete it. Use the menu to set priority.',
-          style: TextStyle(color: Colors.white38, fontSize: 12)),
-      ]),
-    );
-  }
-
-  Widget _notesPage() => Padding(
-    padding: const EdgeInsets.all(16),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Personal notes', style: Theme.of(context).textTheme.headlineMedium),
-      const SizedBox(height: 6),
-      const Text('Notes are stored locally on this phone.', style: TextStyle(color: Colors.white60)),
-      const SizedBox(height: 14),
-      TextField(
-        controller: noteText,
-        minLines: 2,
-        maxLines: 4,
-        decoration: const InputDecoration(hintText: 'Write a note...'),
-      ),
-      const SizedBox(height: 8),
-      Align(
-        alignment: Alignment.centerRight,
-        child: FilledButton.icon(onPressed: _addNote, icon: const Icon(Icons.save), label: const Text('Save note')),
-      ),
-      const Divider(height: 24),
-      Expanded(
-        child: notes.isEmpty
-          ? const Center(child: Text('No saved notes yet.'))
-          : ListView.builder(
-              itemCount: notes.length,
-              itemBuilder: (context, index) => Card(
-                color: panel,
-                child: ListTile(
-                  title: Text(notes[index]),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () async {
-                      setState(() => notes.removeAt(index));
-                      await _saveNotes();
-                    },
-                  ),
-                ),
-              ),
-            ),
-      ),
-    ]),
-  );
-
-  Widget _settingsPage() => ListView(padding: const EdgeInsets.all(16), children: [
-    Text('Settings', style: Theme.of(context).textTheme.headlineMedium),
-    const SizedBox(height: 12),
-    Card(
-      color: panel,
-      child: SwitchListTile(
-        value: speakReplies,
-        onChanged: (value) => setState(() => speakReplies = value),
-        title: const Text('Speak ASTA replies'),
-        subtitle: const Text('Uses the Android system text-to-speech voice.'),
-        secondary: const Icon(Icons.volume_up),
-      ),
-    ),
-    Card(
-      color: panel,
-      child: ListTile(
-        leading: const Icon(Icons.mic),
-        title: const Text('Speech recognition'),
-        subtitle: Text(speechReady ? 'Available' : 'Unavailable or not initialized'),
-        trailing: IconButton(icon: const Icon(Icons.refresh), onPressed: _setupVoice),
-      ),
-    ),
-    Card(
-      color: panel,
-      child: ListTile(
-        leading: const Icon(Icons.delete_sweep_outlined),
-        title: const Text('Clear chat history'),
-        subtitle: const Text('Tasks and notes will remain.'),
-        onTap: () async {
-          final confirmed = await showDialog<bool>(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              title: const Text('Clear chat history?'),
-              content: const Text('This cannot be undone.'),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Clear')),
-              ],
-            ),
-          );
-          if (confirmed == true) {
-            setState(() => chat = [ChatLine('Chat history cleared. I am ready.', false, DateTime.now())]);
-            await _saveChat();
-          }
-        },
-      ),
-    ),
-    const SizedBox(height: 20),
-    const Center(
-      child: Text('ASTA · Advanced Smart Technology Assistant\nVersion 0.5',
-        textAlign: TextAlign.center, style: TextStyle(color: Colors.white38)),
-    ),
-  ]);
+  if(q.contains('delete note')||q.contains('remove note')){final k=target(s,['asta','delete','remove','note','the']);final i=notes.indexWhere((x)=>k.isEmpty||x.toLowerCase().contains(k));if(i<0)return 'Note not found.';notes.removeAt(i);await saveNotes();return 'Note deleted.';}
+  if(q.contains('edit note')||q.contains('update note')){final p=s.split(RegExp(r'\bto\b',caseSensitive:false));if(p.length<2)return 'Say: edit note [old words] to [new note].';final k=target(p.first,['asta','edit','update','note','the']);final i=notes.indexWhere((x)=>x.toLowerCase().contains(k));if(i<0)return 'Note not found.';notes[i]=p.last.trim();await saveNotes();return 'Note updated.';}
+  final v=s.replaceFirst(RegExp(r'^(asta[, ]*)?',caseSensitive:false),'').replaceFirst(RegExp(r'^(save this in my notes|save to notes|add a note|save note)\s*:?\s*',caseSensitive:false),'').trim();
+  if(v.isEmpty)return 'What should I save in your notes?';notes.insert(0,v);await saveNotes();return 'Saved in your notes, '+who+'.';
+ }
+ Future<String?> openApp(String s)async{
+  final m=RegExp(r'^(?:asta[, ]*)?(?:please\s+)?(?:open|launch|start)\s+(.+)$',caseSensitive:false).firstMatch(s.trim());if(m==null)return null;
+  final n=m.group(1)!.toLowerCase().replaceAll(RegExp(r'[.!?]+$'),'');
+  const apps={'whatsapp':'com.whatsapp','youtube':'com.google.android.youtube','chrome':'com.android.chrome','camera':'com.android.camera','settings':'com.android.settings','play store':'com.android.vending','gmail':'com.google.android.gm','maps':'com.google.android.apps.maps','instagram':'com.instagram.android','telegram':'org.telegram.messenger','calculator':'com.google.android.calculator'};
+  final pkg=apps[n];if(pkg==null)return 'No offline shortcut for '+n+' yet.';
+  try{await AndroidIntent(action:'android.intent.action.MAIN',category:'android.intent.category.LAUNCHER',package:pkg).launch();return 'Opening '+n+'.';}catch(_){return n+' is not installed or Android blocked the launch.';}
+ }
+ Future<String> reply(String s)async{
+  final q=s.toLowerCase().trim(),opened=await openApp(s);if(opened!=null)return opened;
+  if(RegExp(r'\b(save this in my notes|save to notes|add a note|save note|find note|search note|show note|my notes|delete note|remove note|edit note|update note)\b').hasMatch(q))return noteCommand(s);
+  if(RegExp(r'\b(remind me|add task|add a task|create task|create a task|task:|complete task|finish task|delete task|remove task|cancel task|reschedule task|move task|pending tasks|upcoming tasks|next task|task list|my tasks|tasks today)\b').hasMatch(q))return taskCommand(s);
+  if(q=='hi'||q=='hey'||q.contains('hello'))return 'Greetings, '+who+'. '+bot+' is at your service.';
+  if(q.contains('who are you')||q.contains('your name'))return 'I am '+bot+', Advanced Smart Technology Assistant.';
+  if(q.contains('time'))return 'The time is '+DateFormat('h:mm a').format(DateTime.now())+'.';
+  if(q.contains('date')||q=='today')return 'Today is '+DateFormat('EEEE d MMMM y').format(DateTime.now())+'.';
+  if(q.contains('thank'))return 'You are most welcome, '+who+'.';
+  if(q.contains('help'))return 'I can manage tasks and notes, schedule reminders, open supported apps and speak replies. Offline commands are rule-based; connected AI is planned for a later version.';
+  return 'My offline understanding is limited, '+who+'. Connected AI is planned for a later upgrade.';
+ }
+ Future<void> send()async{final s=msg.text.trim();if(s.isEmpty)return;msg.clear();setState(()=>chat.add(Line(s,true,DateTime.now())));await saveChat();final a=await reply(s);if(!mounted)return;setState(()=>chat.add(Line(a,false,DateTime.now())));await saveChat();await say(a);}
+ Future<void> addManualTask()async{final s=taskBox.text.trim();if(s.isEmpty)return;setState(()=>tasks.insert(0,Task(s,'Normal',false)));taskBox.clear();await saveTasks();}
+ Future<void> addManualNote()async{final s=noteBox.text.trim();if(s.isEmpty)return;setState(()=>notes.insert(0,s));noteBox.clear();await saveNotes();}
+ @override void dispose(){msg.dispose();taskBox.dispose();noteBox.dispose();scroll.dispose();tts.stop();super.dispose();}
+ @override Widget build(BuildContext c){final pages=[chatPage(),tasksPage(),notesPage(),settingsPage()];return Scaffold(appBar:AppBar(title:Text(bot,style:const TextStyle(fontWeight:FontWeight.bold,letterSpacing:2)),actions:const [Padding(padding:EdgeInsets.all(16),child:Center(child:Text('V0.6')))]),body:loading?const Center(child:CircularProgressIndicator()):pages[tab],bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const [NavigationDestination(icon:Icon(Icons.chat),label:'Chat'),NavigationDestination(icon:Icon(Icons.checklist),label:'Tasks'),NavigationDestination(icon:Icon(Icons.notes),label:'Notes'),NavigationDestination(icon:Icon(Icons.settings),label:'Settings')]));}
+ Widget chatPage()=>Column(children:[
+  const ListTile(leading:Icon(Icons.circle,color:Colors.greenAccent,size:12),title:Text('Ready to assist · Offline mode')),
+  Expanded(child:ListView.builder(controller:scroll,padding:const EdgeInsets.all(12),itemCount:chat.length,itemBuilder:(c,i){final x=chat[i];return Align(alignment:x.mine?Alignment.centerRight:Alignment.centerLeft,child:Container(constraints:const BoxConstraints(maxWidth:310),margin:const EdgeInsets.only(bottom:10),padding:const EdgeInsets.all(13),decoration:BoxDecoration(color:x.mine?const Color(0xFF303D70):panel,borderRadius:BorderRadius.circular(16)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(x.text),Text(DateFormat('h:mm a').format(x.time),style:const TextStyle(fontSize:10,color:Colors.white38))])));})),
+  Padding(padding:const EdgeInsets.all(8),child:Row(children:[Expanded(child:TextField(controller:msg,onSubmitted:(_)=>send(),decoration:const InputDecoration(hintText:'Message ASTA...'))),IconButton.filled(onPressed:send,icon:const Icon(Icons.send))]))
+ ]);
+ Widget tasksPage(){final pending=tasks.where((x)=>!x.done).length;return Padding(padding:const EdgeInsets.all(14),child:Column(children:[
+  Text('Tasks · '+pending.toString()+' pending',style:Theme.of(context).textTheme.headlineSmall),
+  Row(children:[Expanded(child:TextField(controller:taskBox,onSubmitted:(_)=>addManualTask(),decoration:const InputDecoration(hintText:'Add a task'))),IconButton(onPressed:addManualTask,icon:const Icon(Icons.add))]),
+  Expanded(child:ListView.builder(itemCount:tasks.length,itemBuilder:(c,i){final t=tasks[i];return Card(color:panel,child:ListTile(leading:Checkbox(value:t.done,onChanged:(v)async{setState(()=>t.done=v??false);if(t.done)await cancel(t);await saveTasks();}),title:Text(t.title,style:TextStyle(decoration:t.done?TextDecoration.lineThrough:null)),subtitle:Text(t.priority+' · '+(t.due==null?'No reminder':DateFormat('d MMM h:mm a').format(t.due!))),onLongPress:()async{await cancel(t);setState(()=>tasks.removeAt(i));await saveTasks();},trailing:PopupMenuButton<String>(onSelected:(v)async{setState(()=>t.priority=v);await saveTasks();},itemBuilder:(_)=>['Low','Normal','High'].map((v)=>PopupMenuItem(value:v,child:Text(v))).toList())));})),
+  const Text('Long-press a task to delete it. Use chat for task commands.')
+ ]));}
+ Widget notesPage()=>Padding(padding:const EdgeInsets.all(14),child:Column(children:[
+  TextField(controller:noteBox,minLines:2,maxLines:4,decoration:const InputDecoration(hintText:'Write a note')),
+  Align(alignment:Alignment.centerRight,child:FilledButton(onPressed:addManualNote,child:const Text('Save note'))),
+  Expanded(child:ListView.builder(itemCount:notes.length,itemBuilder:(c,i)=>Card(color:panel,child:ListTile(title:Text(notes[i]),trailing:IconButton(icon:const Icon(Icons.delete),onPressed:()async{setState(()=>notes.removeAt(i));await saveNotes();})))) )
+ ]));
+ Widget settingsPage()=>ListView(padding:const EdgeInsets.all(14),children:[
+  Text('Personalisation',style:Theme.of(context).textTheme.headlineSmall),
+  TextFormField(initialValue:bot,decoration:const InputDecoration(labelText:'Assistant name'),onChanged:(v){bot=v.trim().isEmpty?'ASTA':v.trim();savePrefs();setState((){});}),
+  DropdownButtonFormField<String>(value:title,decoration:const InputDecoration(labelText:'How ASTA addresses you'),items:['Master','Lord','Sir','My Lord','Custom'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)async{if(v!=null){setState(()=>title=v);await savePrefs();}}),
+  if(title=='Custom')TextFormField(initialValue:custom,decoration:const InputDecoration(labelText:'Custom title'),onChanged:(v){custom=v;savePrefs();}),
+  const SizedBox(height:18),Text('Voice',style:Theme.of(context).textTheme.headlineSmall),
+  SwitchListTile(value:speak,onChanged:(v)async{setState(()=>speak=v);await savePrefs();},title:const Text('Speak replies')),
+  DropdownButtonFormField<String>(value:voices.any((v)=>v['name']+'|'+v['locale']==voiceKey)?voiceKey:'',decoration:const InputDecoration(labelText:'Installed English voice'),items:[const DropdownMenuItem(value:'',child:Text('System default')),...voices.map((v)=>DropdownMenuItem(value:v['name']+'|'+v['locale'],child:Text(v['name']+' ('+v['locale']+')')))],onChanged:(v)async{voiceKey=v??'';for(final x in voices){if(x['name']+'|'+x['locale']==voiceKey){await tts.setVoice(x);break;}}await savePrefs();}),
+  Text('Speech rate '+rate.toStringAsFixed(2)),Slider(value:rate,min:.3,max:.6,onChanged:(v)=>setState(()=>rate=v),onChangeEnd:(_)async{await savePrefs();await tts.setSpeechRate(rate);}),
+  Text('Pitch '+pitch.toStringAsFixed(2)),Slider(value:pitch,min:.65,max:1.15,onChanged:(v)=>setState(()=>pitch=v),onChangeEnd:(_)async{await savePrefs();await tts.setPitch(pitch);}),
+  OutlinedButton(onPressed:()=>say('Good day, '+who+'. I am '+bot+', at your service.'),child:const Text('Test voice')),
+  const SizedBox(height:18),Text('Reminders',style:Theme.of(context).textTheme.headlineSmall),
+  ListTile(title:const Text('Android notification permission'),subtitle:Text(noticeOk?'Granted or not required':'Check Android app notification settings'),trailing:IconButton(onPressed:initNotifications,icon:const Icon(Icons.refresh))),
+  const Text('Reminders use inexact Android scheduling. Battery optimisation and ColorOS settings can delay notifications.',style:TextStyle(color:Colors.white54)),
+  const SizedBox(height:18),const Text('Speech input is omitted because recognition is unavailable on some target phones. Use the keyboard.'),
+  const SizedBox(height:18),OutlinedButton(onPressed:()async{setState(()=>chat=[Line('Chat history cleared.',false,DateTime.now())]);await saveChat();},child:const Text('Clear chat history')),
+  Center(child:Text('ASTA · Version 0.6',style:const TextStyle(color:Colors.white38)))
+ ]);
 }
