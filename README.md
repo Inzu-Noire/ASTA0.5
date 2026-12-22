@@ -1,23 +1,7 @@
-# ASTA V0.5 — Advanced Smart Technology Assistant
+# ASTA V0.6 — Advanced Smart Technology Assistant
 
-## Included
-- Chat interface and locally saved conversation history.
-- Basic offline rule-based replies for greetings, identity, date, time, help and task count.
-- Local tasks: add, complete, delete and set Low/Normal/High priority.
-- Personal notes saved locally on the phone.
-- Speech-to-text input, subject to Android speech service availability.
-- Text-to-speech replies using the installed Android system voice.
+V0.6 is developed on `v0.6-development`; V0.5 on `main` remains preserved.
 
-## GitHub-only build
-Repository: https://github.com/Inzu-Noire/ASTA0.5
+Planned V0.6 features: assistant-name and form-of-address personalisation; selectable installed Android TTS voices; chat-based task and note management; local Android reminders; offline app launching.
 
-Add or replace these files in the repository, preserving their paths:
-- `pubspec.yaml`
-- `lib/main.dart`
-- `android/AndroidManifest.xml`
-- `.github/workflows/build.yml`
-
-Commit to `main`. Open the repository's Actions tab, open the successful **ASTA V0.5 Android Build** run, download the **ASTA-V0.5-APK** artifact ZIP, extract it, and install the APK.
-
-## Honest limitations
-This is a first functional milestone, not a complete Jarvis-like AI. Chat replies are rule-based and offline, not a generative AI model. No cloud AI, scheduled notifications, recurring tasks, due-date alarms, always-listening background mode, or phone-wide automation is included yet. Voice input depends on a compatible Android speech recognition service. Chat, tasks and notes are stored locally and may be lost if app data is cleared or the app is uninstalled.
+Limitations: offline understanding is command-based, not generative AI. Speech input is omitted because Android speech recognition is unavailable on some target devices. TTS depends on installed Android voices. Reminders may be delayed by Android battery optimisation or ColorOS settings. App launching depends on installation and Android permissions.
