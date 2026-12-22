@@ -1,27 +1,23 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <queries>
-        <intent><action android:name="android.speech.RecognitionService"/></intent>
+        <package android:name="com.whatsapp"/><package android:name="com.google.android.youtube"/>
+        <package android:name="com.android.chrome"/><package android:name="com.android.camera"/>
+        <package android:name="com.android.settings"/><package android:name="com.android.vending"/>
+        <package android:name="com.google.android.gm"/><package android:name="com.google.android.apps.maps"/>
+        <package android:name="com.instagram.android"/><package android:name="com.facebook.katana"/>
+        <package android:name="org.telegram.messenger"/><package android:name="com.google.android.dialer"/>
+        <package android:name="com.google.android.apps.messaging"/><package android:name="com.google.android.deskclock"/>
+        <package android:name="com.google.android.calculator"/>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     </queries>
-    <application
-        android:label="ASTA"
-        android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:theme="@style/LaunchTheme"
+    <application android:label="ASTA" android:name="$"+"{applicationName}" android:icon="@mipmap/ic_launcher">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-            android:hardwareAccelerated="true"
-            android:windowSoftInputMode="adjustResize">
+            android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize">
             <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/NormalTheme"/>
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
         <meta-data android:name="flutterEmbedding" android:value="2"/>
     </application>
