@@ -26,6 +26,7 @@ jobs:
           cat > build_app/android/app/src/main/res/drawable/launch_background.xml <<'XML'
           <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
               <item android:drawable="@android:color/black"/>
+              <item android:drawable="@drawable/asta_icon" android:gravity="center"/>
           </layer-list>
           XML
           mkdir -p build_app/android/app/src/main/kotlin/com/inzu/asta
