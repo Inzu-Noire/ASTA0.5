@@ -151,7 +151,7 @@ class _HomeState extends State<Home> {
  }
  Future<String> reply(String s)async{
   final q=s.toLowerCase().trim(),opened=await openApp(s);if(opened!=null)return opened;
-  if(RegExp(r'\b(save this in my notes|save to notes|add a note|save note|find note|search note|show note|my notes|delete note|remove note|edit note|update note)\b').hasMatch(q))return noteCommand(s);
+  if(RegExp(r'\b(save this in my notes|save to notes|add a note|save note|take a note|write a note|note this|remember this|remember that|find note|search note|show note|my notes|delete note|remove note|edit note|update note)\b').hasMatch(q))return noteCommand(s);
   if(RegExp(r'\b(remind me|add task|add a task|create task|create a task|task:|complete task|finish task|delete task|remove task|cancel task|reschedule task|move task|pending tasks|upcoming tasks|next task|task list|my tasks|tasks today)\b').hasMatch(q))return taskCommand(s);
   if(q=='hi'||q=='hey'||q.contains('hello'))return 'Greetings, '+who+'. '+bot+' is at your service.';
   if(q.contains('who are you')||q.contains('your name'))return 'I am '+bot+', Advanced Smart Technology Assistant.';
