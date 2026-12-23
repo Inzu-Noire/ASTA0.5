@@ -31,7 +31,7 @@ class Task {
 }
 class Home extends StatefulWidget {const Home({super.key});@override State<Home> createState()=>_HomeState();}
 class _HomeState extends State<Home> {
- int tab=0,nextId=100; bool loading=true,speak=true,noticeOk=false,speechReady=false,listening=false,voiceMode=false;
+ int tab=0,nextId=100; bool loading=true,speak=true,noticeOk=false,speechReady=false,listening=false,voiceMode=false,voiceBusy=false;
  String bot='ASTA',title='Master',custom='',voiceKey='';
  double rate=.43,pitch=.82;
  List<Line> chat=[];List<Task> tasks=[];List<String> notes=[];List<Map<String,String>> voices=[];
@@ -67,10 +67,10 @@ class _HomeState extends State<Home> {
    if(mounted)setState(()=>speechReady=ok);
   }catch(_){if(mounted)setState(()=>speechReady=false);}
  }
- Future<void> startVoiceMode()async{if(!speechReady)await initSpeech();if(!speechReady){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Speech recognition unavailable.')));return;}setState(()=>voiceMode=true);await listenVoiceTurn();}
- Future<void> stopVoiceMode()async{voiceMode=false;await speech.stop();if(mounted)setState(()=>listening=false);}
- Future<void> listenVoiceTurn()async{if(!voiceMode||!mounted)return;try{await speech.listen(listenFor:const Duration(seconds:40),pauseFor:const Duration(seconds:3),onResult:(r){if(r.finalResult&&r.recognizedWords.trim().isNotEmpty)voiceTurn(r.recognizedWords.trim());});if(mounted)setState(()=>listening=true);}catch(_){if(mounted)setState(()=>listening=false);}}
- Future<void> voiceTurn(String words)async{await speech.stop();if(!mounted)return;setState(()=>listening=false);msg.text=words;await send();if(voiceMode&&mounted){await Future.delayed(const Duration(milliseconds:700));await listenVoiceTurn();}}
+ Future<void> startVoiceMode()async{if(voiceMode)return;if(!speechReady)await initSpeech();if(!speechReady){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Speech recognition unavailable.')));return;}setState(()=>voiceMode=true);await listenVoiceTurn();}
+ Future<void> stopVoiceMode()async{voiceMode=false;voiceBusy=false;await speech.stop();if(mounted)setState(()=>listening=false);}
+ Future<void> listenVoiceTurn()async{if(!voiceMode||!mounted||voiceBusy||listening)return;try{await speech.listen(listenFor:const Duration(seconds:40),pauseFor:const Duration(seconds:3),onResult:(r){if(r.finalResult&&r.recognizedWords.trim().isNotEmpty)voiceTurn(r.recognizedWords.trim());});if(mounted)setState(()=>listening=true);}catch(_){if(mounted)setState(()=>listening=false);}}
+ Future<void> voiceTurn(String words)async{if(voiceBusy||!voiceMode)return;voiceBusy=true;await speech.stop();if(!mounted){voiceBusy=false;return;}setState(()=>listening=false);msg.text=words;await send();voiceBusy=false;if(voiceMode&&mounted){await Future.delayed(const Duration(milliseconds:250));await listenVoiceTurn();}}
  Future<void> toggleListening()async{
   if(!speechReady){await initSpeech();if(!speechReady){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Speech recognition is not available on this phone. You can still type to ASTA.')));return;}}
   if(listening){await speech.stop();if(mounted)setState(()=>listening=false);return;}
@@ -78,7 +78,7 @@ class _HomeState extends State<Home> {
   catch(_){if(mounted){setState(()=>listening=false);ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not start the microphone. Check microphone permission.')));}}
  }
  Future<void> initVoice()async{
-  await tts.setLanguage('en-GB');await tts.setSpeechRate(rate);await tts.setPitch(pitch);
+  await tts.setLanguage('en-GB');await tts.awaitSpeakCompletion(true);await tts.setSpeechRate(rate);await tts.setPitch(pitch);
   try{final raw=await tts.getVoices;final found=<Map<String,String>>[];
    if(raw is List)for(final x in raw){if(x is Map){final n=''+(x['name']??''),l=''+(x['locale']??'');if(n.isNotEmpty&&l.toLowerCase().startsWith('en'))found.add({'name':n,'locale':l});}}
    found.sort((a,b)=>a['name']!.compareTo(b['name']!));if(mounted)setState(()=>voices=found);
@@ -95,7 +95,7 @@ class _HomeState extends State<Home> {
   if(t!=null){h=int.parse(t.group(1)!);mi=int.tryParse(t.group(2)??'0')??0;if(t.group(3)=='pm'&&h<12)h+=12;if(t.group(3)=='am'&&h==12)h=0;}else if(m!=null){h=int.parse(m.group(1)!);mi=int.parse(m.group(2)!);}else return null;
   final result=DateTime(d.year,d.month,d.day,h,mi);return result.isAfter(n)?result:null;
  }
- String clean(String s)=>s.replaceFirst(RegExp(r'^(asta[, ]*)?',caseSensitive:false),'').replaceFirst(RegExp(r'^(please\s+)?(remind me to|add task|add a task|create task|create a task|task:)\s*',caseSensitive:false),'').replaceAll(RegExp(r'\b(today|tomorrow|at\s+\d{1,2}(:\d{2})?\s*(am|pm)?)\b',caseSensitive:false),'').trim().replaceAll(RegExp(r'[,.!?]+$'),'');
+ String clean(String s)=>s.replaceFirst(RegExp(r'^(asta[, ]*)?',caseSensitive:false),'').replaceFirst(RegExp(r'^(please\s+)?(remind me to|create me a task|make me a task|add me a task|add task|add a task|create task|create a task|task:)\s*',caseSensitive:false),'').replaceAll(RegExp(r'\b(high|medium|low)\s*(priority)?\b',caseSensitive:false),'').replaceAll(RegExp(r'\b(today|tomorrow|at\s+\d{1,2}(:\d{2})?\s*(am|pm)?)\b',caseSensitive:false),'').trim().replaceAll(RegExp(r'^[,: -]+|[,.!?]+$'),'').replaceAll(RegExp(r'\s+'),' ');
  Future<void> schedule(Task t)async{
   if(t.due==null||t.done)return;final a=notices.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   final granted=await a?.requestNotificationsPermission();if(granted==false)throw Exception('notification permission is disabled');
@@ -106,7 +106,7 @@ class _HomeState extends State<Home> {
  Future<void> cancel(Task t)async{if(t.id!=0){await notices.cancel(t.id);t.id=0;}}
  Future<String> addTask(String s)async{
   final name=clean(s);if(name.isEmpty)return 'What task shall I add?';final d=dueFrom(s);
-  final t=Task(name,s.toLowerCase().contains('high priority')?'High':'Normal',false,due:d);tasks.insert(0,t);await saveTasks();
+  final q=s.toLowerCase();final priority=RegExp(r'\bhigh(?:\s+priority)?\b').hasMatch(q)?'High':RegExp(r'\blow(?:\s+priority)?\b').hasMatch(q)?'Low':RegExp(r'\bmedium(?:\s+priority)?\b').hasMatch(q)?'Medium':'Normal';final t=Task(name,priority,false,due:d);tasks.insert(0,t);await saveTasks();
   if(d!=null){try{await schedule(t);return 'Certainly, '+who+'. I added '+name+' and scheduled a reminder for '+DateFormat('EEE d MMM, h:mm a').format(d)+'.';}catch(e){return 'Task saved, but reminder could not be scheduled: '+e.toString();}}
   return 'Added '+name+' to your tasks. Tell me a date and time if you need a reminder.';
  }
@@ -152,7 +152,7 @@ class _HomeState extends State<Home> {
  Future<String> reply(String s)async{
   final q=s.toLowerCase().trim(),opened=await openApp(s);if(opened!=null)return opened;
   if(RegExp(r'\b(save this in my notes|save to notes|add a note|save note|take a note|write a note|note this|remember this|remember that|find note|search note|show note|my notes|delete note|remove note|edit note|update note)\b').hasMatch(q))return noteCommand(s);
-  if(RegExp(r'\b(remind me|add task|add a task|create task|create a task|task:|complete task|finish task|delete task|remove task|cancel task|reschedule task|move task|pending tasks|upcoming tasks|next task|task list|my tasks|tasks today)\b').hasMatch(q))return taskCommand(s);
+  if(RegExp(r'\b(remind me|create me a task|make me a task|add me a task|add task|add a task|create task|create a task|task:|complete task|finish task|delete task|remove task|cancel task|reschedule task|move task|pending tasks|upcoming tasks|next task|task list|my tasks|tasks today)\b').hasMatch(q))return taskCommand(s);
   if(q=='hi'||q=='hey'||q.contains('hello'))return 'Greetings, '+who+'. '+bot+' is at your service.';
   if(q.contains('who are you')||q.contains('your name'))return 'I am '+bot+', Advanced Smart Technology Assistant.';
   if(q.contains('time'))return 'The time is '+DateFormat('h:mm a').format(DateTime.now())+'.';
