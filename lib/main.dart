@@ -11,7 +11,7 @@ import 'package:intl/intl.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 void main() async { WidgetsFlutterBinding.ensureInitialized(); runApp(const AstaApp()); }
-const bg=Color(0xFF0B1020), panel=Color(0xFF151D32), accent=Color(0xFF8292FF);
+const bg=Color(0xFF080B19), panel=Color(0xB51B2340), accent=Color(0xFF9B8CFF);
 class AstaApp extends StatelessWidget {
  const AstaApp({super.key});
  @override Widget build(BuildContext c)=>MaterialApp(title:'ASTA',debugShowCheckedModeBanner:false,
@@ -31,7 +31,7 @@ class Task {
 }
 class Home extends StatefulWidget {const Home({super.key});@override State<Home> createState()=>_HomeState();}
 class _HomeState extends State<Home> {
- int tab=0,nextId=100; bool loading=true,speak=true,noticeOk=false,speechReady=false,listening=false;
+ int tab=0,nextId=100; bool loading=true,speak=true,noticeOk=false,speechReady=false,listening=false,voiceMode=false;
  String bot='ASTA',title='Master',custom='',voiceKey='';
  double rate=.43,pitch=.82;
  List<Line> chat=[];List<Task> tasks=[];List<String> notes=[];List<Map<String,String>> voices=[];
@@ -67,6 +67,10 @@ class _HomeState extends State<Home> {
    if(mounted)setState(()=>speechReady=ok);
   }catch(_){if(mounted)setState(()=>speechReady=false);}
  }
+ Future<void> startVoiceMode()async{if(!speechReady)await initSpeech();if(!speechReady){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Speech recognition unavailable.')));return;}setState(()=>voiceMode=true);await listenVoiceTurn();}
+ Future<void> stopVoiceMode()async{voiceMode=false;await speech.stop();if(mounted)setState(()=>listening=false);}
+ Future<void> listenVoiceTurn()async{if(!voiceMode||!mounted)return;try{await speech.listen(listenFor:const Duration(seconds:40),pauseFor:const Duration(seconds:3),onResult:(r){if(r.finalResult&&r.recognizedWords.trim().isNotEmpty)voiceTurn(r.recognizedWords.trim());});if(mounted)setState(()=>listening=true);}catch(_){if(mounted)setState(()=>listening=false);}}
+ Future<void> voiceTurn(String words)async{await speech.stop();if(!mounted)return;setState(()=>listening=false);msg.text=words;await send();if(voiceMode&&mounted){await Future.delayed(const Duration(milliseconds:700));await listenVoiceTurn();}}
  Future<void> toggleListening()async{
   if(!speechReady){await initSpeech();if(!speechReady){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Speech recognition is not available on this phone. You can still type to ASTA.')));return;}}
   if(listening){await speech.stop();if(mounted)setState(()=>listening=false);return;}
@@ -161,12 +165,14 @@ class _HomeState extends State<Home> {
  Future<void> addManualTask()async{final s=taskBox.text.trim();if(s.isEmpty)return;setState(()=>tasks.insert(0,Task(s,'Normal',false)));taskBox.clear();await saveTasks();}
  Future<void> addManualNote()async{final s=noteBox.text.trim();if(s.isEmpty)return;setState(()=>notes.insert(0,s));noteBox.clear();await saveNotes();}
  @override void dispose(){speech.stop();msg.dispose();taskBox.dispose();noteBox.dispose();scroll.dispose();tts.stop();super.dispose();}
- @override Widget build(BuildContext c){final pages=[chatPage(),tasksPage(),notesPage(),settingsPage()];return Scaffold(appBar:AppBar(title:Text(bot,style:const TextStyle(fontWeight:FontWeight.bold,letterSpacing:2)),actions:const [Padding(padding:EdgeInsets.all(16),child:Center(child:Text('V0.6')))]),body:loading?const Center(child:CircularProgressIndicator()):SafeArea(child:pages[tab]),bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const [NavigationDestination(icon:Icon(Icons.chat),label:'Chat'),NavigationDestination(icon:Icon(Icons.checklist),label:'Tasks'),NavigationDestination(icon:Icon(Icons.notes),label:'Notes'),NavigationDestination(icon:Icon(Icons.settings),label:'Settings')]));}
+ @override Widget build(BuildContext c){final pages=[chatPage(),voicePage(),tasksPage(),notesPage(),settingsPage()];return Scaffold(appBar:AppBar(title:Text(bot,style:const TextStyle(fontWeight:FontWeight.bold,letterSpacing:2)),actions:const [Padding(padding:EdgeInsets.all(16),child:Center(child:Text('V0.7')))]),body:loading?const Center(child:CircularProgressIndicator()):SafeArea(child:pages[tab]),bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const [NavigationDestination(icon:Icon(Icons.chat),label:'Chat'),NavigationDestination(icon:Icon(Icons.graphic_eq),label:'Voice'),NavigationDestination(icon:Icon(Icons.checklist),label:'Tasks'),NavigationDestination(icon:Icon(Icons.notes),label:'Notes'),NavigationDestination(icon:Icon(Icons.settings),label:'Settings')]));}
  Widget chatPage()=>Column(children:[
   const ListTile(leading:Icon(Icons.circle,color:Colors.greenAccent,size:12),title:Text('Ready to assist · Offline mode')),
   Expanded(child:ListView.builder(controller:scroll,padding:const EdgeInsets.all(12),itemCount:chat.length,itemBuilder:(c,i){final x=chat[i];return Align(alignment:x.mine?Alignment.centerRight:Alignment.centerLeft,child:Container(constraints:BoxConstraints(maxWidth:MediaQuery.of(context).size.width*.82),margin:const EdgeInsets.only(bottom:10),padding:const EdgeInsets.all(13),decoration:BoxDecoration(color:x.mine?const Color(0xFF303D70):panel,borderRadius:BorderRadius.circular(16)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(x.text),Text(DateFormat('h:mm a').format(x.time),style:const TextStyle(fontSize:10,color:Colors.white38))])));})),
   Padding(padding:const EdgeInsets.all(8),child:Row(children:[IconButton.filledTonal(onPressed:toggleListening,tooltip:listening?'Stop listening':'Speak to ASTA',icon:Icon(listening?Icons.mic:Icons.mic_none,color:listening?Colors.redAccent:null)),Expanded(child:TextField(controller:msg,onSubmitted:(_)=>send(),decoration:InputDecoration(hintText:listening?'Listening...':'Message ASTA...'))),IconButton.filled(onPressed:send,icon:const Icon(Icons.send))]))
  ]);
+
+ Widget voicePage()=>Center(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[const Icon(Icons.graphic_eq,size:120,color:accent),const SizedBox(height:24),Text(voiceMode?(listening?'Listening...':'Voice session active'):'Speak naturally with ASTA'),const SizedBox(height:24),FilledButton.icon(onPressed:voiceMode?stopVoiceMode:startVoiceMode,icon:Icon(voiceMode?Icons.stop:Icons.mic),label:Text(voiceMode?'End voice session':'Summon ASTA'))]));
  Widget tasksPage(){final pending=tasks.where((x)=>!x.done).length;return Padding(padding:const EdgeInsets.all(14),child:Column(children:[
   Text('Tasks · '+pending.toString()+' pending',style:Theme.of(context).textTheme.headlineSmall),
   Row(children:[Expanded(child:TextField(controller:taskBox,onSubmitted:(_)=>addManualTask(),decoration:const InputDecoration(hintText:'Add a task'))),IconButton(onPressed:addManualTask,icon:const Icon(Icons.add))]),
@@ -189,11 +195,13 @@ class _HomeState extends State<Home> {
   Text('Speech rate '+rate.toStringAsFixed(2)),Slider(value:rate,min:.3,max:.6,onChanged:(v)=>setState(()=>rate=v),onChangeEnd:(_)async{await savePrefs();await tts.setSpeechRate(rate);}),
   Text('Pitch '+pitch.toStringAsFixed(2)),Slider(value:pitch,min:.65,max:1.15,onChanged:(v)=>setState(()=>pitch=v),onChangeEnd:(_)async{await savePrefs();await tts.setPitch(pitch);}),
   OutlinedButton(onPressed:()=>say('Good day, '+who+'. I am '+bot+', at your service.'),child:const Text('Test voice')),
+  const SizedBox(height:18),Text('Voice activation',style:Theme.of(context).textTheme.headlineSmall),
+  const ListTile(leading:Icon(Icons.hearing),title:Text('Wake word · Hey ASTA'),subtitle:Text('Planned feature. Background listening requires a dedicated Android service and microphone permission.')),
   const SizedBox(height:18),Text('Reminders',style:Theme.of(context).textTheme.headlineSmall),
   ListTile(title:const Text('Android notification permission'),subtitle:Text(noticeOk?'Granted or not required':'Check Android app notification settings'),trailing:IconButton(onPressed:initNotifications,icon:const Icon(Icons.refresh))),
   const Text('Reminders use inexact Android scheduling. Battery optimisation and ColorOS settings can delay notifications.',style:TextStyle(color:Colors.white54)),
   const SizedBox(height:18),Text(speechReady?'Speech input is available. Tap the microphone in Chat to dictate.':'Speech recognition may not be supported by this phone or its installed speech service. The keyboard always remains available.'),
   const SizedBox(height:18),OutlinedButton(onPressed:()async{setState(()=>chat=[Line('Chat history cleared.',false,DateTime.now())]);await saveChat();},child:const Text('Clear chat history')),
-  Center(child:Text('ASTA · Version 0.6',style:const TextStyle(color:Colors.white38)))
+  Center(child:Text('ASTA · Version 0.7',style:const TextStyle(color:Colors.white38)))
  ]);
 }
